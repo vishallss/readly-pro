@@ -23,7 +23,7 @@ export default function PdfPage({ file, number, zoom }) {
       if (!disposed) setPdf(document);
     }
     open().catch(() => {
-      if (!disposed) setMessage("Could not open this PDF. Switch to Text to keep reading.");
+      if (!disposed) setMessage("Could not open this PDF. The text remains available.");
     });
     return () => { disposed = true; task?.destroy(); };
   }, [file]);
@@ -56,7 +56,7 @@ export default function PdfPage({ file, number, zoom }) {
       }
     }
     render().catch(() => {
-      if (!disposed) setMessage("Unable to render this page. Try Text view or another page.");
+      if (!disposed) setMessage("Unable to render this page. Try another page.");
     });
     return () => { disposed = true; task?.cancel(); };
   }, [pdf, width, number, zoom]);
