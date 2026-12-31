@@ -18,14 +18,34 @@ if (!MONGODB_URI || !SESSION_SECRET || SESSION_SECRET.length < 32) {
   throw new Error("Set MONGODB_URI and a SESSION_SECRET of at least 32 characters.");
 }
 let client, users;
+let stage = "URI parsing";
 try {
+  if (/[<>]/.test(MONGODB_URI)) throw new Error("Placeholder in URI");
   client = new MongoClient(MONGODB_URI, { maxPoolSize: 10, serverSelectionTimeoutMS: 15000 });
+  stage = "cluster connection";
   await client.connect();
+  stage = "readly.users index creation";
   users = client.db("readly").collection("users");
   await users.createIndex({ email: 1 }, { unique: true });
   await users.createIndex({ id: 1 }, { unique: true });
-} catch {
-  console.error("MongoDB startup failed. Check URI, database permissions and Atlas network access.");
+} catch (error) {
+  // Never log driver messages or connection details, which may contain credentials.
+  const servers = Array.from(error.reason?.servers?.values?.() || []);
+  const errors = [error, error.cause, ...servers.flatMap(s => [s.error, s.error?.cause])].filter(Boolean);
+  const codes = errors.map(e => e.code);
+  let detail = "Check the cluster status and this project's IP Access List for Render outbound ranges.";
+  if (stage === "URI parsing") detail = "Invalid MONGODB_URI. Check placeholders, quotes and URL encoding.";
+  else if (codes.includes(18) || codes.includes(8000) && errors.some(e => /auth/i.test(e.message)))
+    detail = "Authentication failed. Check the database user, encoded password and authSource.";
+  else if (codes.includes(13)) detail = "Permission denied. Check readWrite on the readly database.";
+  else if (codes.includes(11000)) detail = "Duplicate records prevent unique index creation.";
+  else if (codes.some(c => ["ENOTFOUND", "ENODATA", "EAI_AGAIN"].includes(c)))
+    detail = "DNS lookup failed. Verify the Atlas hostname and cluster status.";
+  else if (errors.some(e => /TLS|SSL|certificate/i.test(e.message)))
+    detail = "TLS handshake failed. Check Atlas network access and certificate settings.";
+  else if (stage === "readly.users index creation") detail = "Check database permissions and existing indexes.";
+  const code = codes.find(Number.isInteger);
+  console.error("MongoDB startup failed during", stage, detail, code === undefined ? "" : "Code " + code);
   process.exit(1);
 }
 
