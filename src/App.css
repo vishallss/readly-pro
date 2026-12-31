@@ -1046,3 +1046,28 @@ textarea {
   }
 
 }
+.reader-tools { flex-wrap: wrap; }
+.view-switch {
+  display: inline-flex;
+  background: var(--soft);
+  border-radius: 10px;
+  padding: 3px;
+  gap: 2px;
+}
+.view-switch button {
+  font: 600 12px 'DM Sans', sans-serif;
+  padding: 8px 12px;
+  border-radius: 8px;
+  white-space: nowrap;
+}
+.view-switch button[aria-pressed="true"] {
+  background: var(--surface);
+  color: var(--accent);
+  box-shadow: 0 1px 4px #0002;
+}
+.paper.pdf-paper { margin: 20px auto; padding: 0; font: inherit; min-width: 0; }
+.pdf-paper .page-kicker { margin-bottom: 12px; }
+.pdf-frame { overflow: auto; max-height: 68vh; background: var(--soft); }
+.pdf-frame canvas { display: block; margin: auto; }
+.attach-pdf { padding: 24px; background: var(--surface); border-radius: 12px; }
+.attach-pdf input { display: block; max-width: 100%; margin-top: 12px; }

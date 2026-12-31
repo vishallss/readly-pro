@@ -1,3 +1,4 @@
+import PdfPage from "./PdfPage";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import "./App.css";
 import {
@@ -80,6 +81,12 @@ function ReadingSpace({ user, setUser, serverError }) {
   const [active, setActive] = useState(null);
   const [activeTab, setActiveTab] = useState(storage.getItem("readly-tab") || "library");
   const [dark, setDark] = useState(storage.getItem("readly-dark") === "true");
+  const [pdfView, setPdfView] = useState(() => storage.getItem("view") === "pdf");
+  const [zoom, setZoom] = useState(100);
+  function chooseView(pdf) {
+    setPdfView(pdf);
+    storage.setItem("view", pdf ? "pdf" : "text");
+  }
   const [fontSize, setFontSize] = useState(19);
   const [progress, setProgress] = useState({});
   const [query, setQuery] = useState("");
@@ -204,12 +211,13 @@ function ReadingSpace({ user, setUser, serverError }) {
       }
       const book = {
         id: uid(), name: file.name.replace(/\.pdf$/i, ""), addedAt: Date.now(),
-        pages, totalPages, notes: [], highlights: [], bookmarks: []
+        original: file, pages, totalPages, notes: [], highlights: [], bookmarks: []
       };
       await saveBook(user.id, book);
       setLibrary(await getBooks(user.id));
       setProgress(prev => ({ ...prev, [book.id]: { page: 0 } }));
       storage.setItem("readly-progress", JSON.stringify({ ...progress, [book.id]: { page: 0 } }));
+      if (!extracted && !ocr) chooseView(true);
       setActive(book);
       storage.setItem("readly-active-book", book.id);
       setStatus("");
@@ -222,6 +230,22 @@ function ReadingSpace({ user, setUser, serverError }) {
     await saveBook(user.id, updated);
     setActive(updated);
     setLibrary(await getBooks(user.id));
+  }
+
+  async function attachOriginal(file) {
+    if (!file) return;
+    try {
+      const { pages } = await extractPdf(file);
+      if (pages.length !== active.pages.length || pages.some((p, i) =>
+        p.paragraphs.length && p.paragraphs.join(" ") !== active.pages[i].paragraphs.join(" "))) {
+        setStatus("This PDF does not match this book. Choose the original file.");
+        return;
+      }
+      await updateBook({ ...active, original: file });
+      setStatus("");
+    } catch {
+      setStatus("Could not attach this PDF. Check the file and available browser storage.");
+    }
   }
 
   function goToPage(index) {
@@ -373,10 +397,18 @@ function ReadingSpace({ user, setUser, serverError }) {
         <button className="back-link" onClick={finishSession}><ChevronLeft size={17}/> Library</button>
         <div className="reader-book-name">{active.name}</div>
         <div className="reader-tools">
-          <button className="ghost" onClick={() => setFontSize(Math.max(14,fontSize-1))}><Minus/></button><span>{fontSize}px</span><button className="ghost" onClick={() => setFontSize(Math.min(30,fontSize+1))}><Plus/></button>
+          <div className="view-switch" role="group" aria-label="Reading view">
+            <button aria-pressed={!pdfView} onClick={() => chooseView(false)}>Text</button>
+            <button aria-pressed={pdfView} onClick={() => chooseView(true)}>Original PDF</button>
+          </div>
+          {pdfView ? <>
+            <button className="ghost" title="Zoom out" disabled={zoom <= 50} onClick={() => setZoom(zoom - 25)}><Minus/></button>
+            <button title="Fit width" onClick={() => setZoom(100)}>{zoom}%</button>
+            <button className="ghost" title="Zoom in" disabled={zoom >= 300} onClick={() => setZoom(zoom + 25)}><Plus/></button>
+          </> : <><button className="ghost" onClick={() => setFontSize(Math.max(14,fontSize-1))}><Minus/></button><span>{fontSize}px</span><button className="ghost" onClick={() => setFontSize(Math.min(30,fontSize+1))}><Plus/></button></>}
           <button className="ghost" onClick={() => setTocOpen(!tocOpen)} title="Contents"><List/></button>
           <button className="ghost" onClick={addBookmark} title="Bookmark page"><Bookmark/></button>
-          <button className="ghost" onClick={highlightSelection} title="Highlight selected text"><Highlighter/></button>
+          {!pdfView && <button className="ghost" onClick={highlightSelection} title="Highlight selected text"><Highlighter/></button>}
           <button className="ghost" onClick={() => setNotesOpen(!notesOpen)} title="Notes"><StickyNote/></button>
           <button className={`ghost ${isSpeaking ? "speaking" : ""}`} onClick={speak} title={isSpeaking ? "Stop reading" : "Start reading"}>{isSpeaking ? <Square/> : <Volume2/>}</button>
           <button className="ghost" onClick={() => setAssistantOpen(!assistantOpen)} title="Ask about this book"><MessageCircle/></button>
@@ -388,11 +420,22 @@ function ReadingSpace({ user, setUser, serverError }) {
           {toc.length ? toc.map((item,i)=><button className="toc-item" key={i} onClick={() => goToPage(item.page)}>{item.title}<small>Page {item.page+1}</small></button>) : <p className="muted">No clear chapter headings found in this PDF.</p>}
           <hr/><b>Bookmarks</b>{(active.bookmarks || []).map((b,i)=><button className="toc-item" key={i} onClick={() => goToPage(b.page)}>{b.label}</button>)}
         </aside>}
-        <article className="paper" ref={readerRef}>
+        <article className={pdfView ? "paper pdf-paper" : "paper"} ref={readerRef}>
           <div className="page-kicker">PAGE {currentPage+1} OF {active.totalPages}</div>
+          {pdfView ? active.original
+            ? <PdfPage key={active.id} file={active.original} number={currentPage + 1} zoom={zoom} />
+            : <div className="attach-pdf">
+                <p>This book was saved as text. Attach the original PDF to see its layout and images. Your notes and progress will stay here.</p>
+                <label>Choose original PDF <input type="file" accept=".pdf,application/pdf" onChange={e => {
+                  attachOriginal(e.target.files?.[0]);
+                  e.target.value = "";
+                }}/></label>
+              </div>
+            : <>
           {page?.paragraphs.map((paragraph,i) => <p key={i} style={{fontSize}}>{paragraph}</p>)}
           {!page?.paragraphs.length && <p className="muted">No selectable text found on this page. If this is a scanned book, return to the library and upload it with OCR enabled.</p>}
           {(active.highlights || []).filter(h => h.page === currentPage).length > 0 && <div className="saved-highlights"><b>Highlights on this page</b>{active.highlights.filter(h=>h.page===currentPage).map(h=><blockquote key={h.id}>{h.text}</blockquote>)}</div>}
+          </>}
         </article>
         {(notesOpen || assistantOpen) && <aside className="side-panel right-panel">
           {notesOpen && <><div className="panel-head"><b><StickyNote size={16}/> Notes</b><button onClick={() => setNotesOpen(false)}><X/></button></div>
