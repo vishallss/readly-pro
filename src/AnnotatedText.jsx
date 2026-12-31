@@ -1,11 +1,12 @@
-import React, {useRef, useState} from "react";
-import {Highlighter, PenLine, Underline, Strikethrough, Eraser, Undo2, Redo2, StickyNote, PanelLeft, MousePointer2} from "lucide-react";
+import ReaderPopup from "./ReaderPopup";
+import React, {useEffect, useRef, useState} from "react";
+import {Highlighter, PenLine, Underline, Strikethrough, Eraser, Undo2, Redo2, Notebook, StickyNote, PanelLeft, MousePointer2} from "lucide-react";
 
 const colors = ["#edac19","#20b686","#4596ee","#ee638a"];
 const actions = [["select",MousePointer2],["pen",PenLine],["eraser",Eraser]];
 const formats = [["Highlight",Highlighter],["Underline",Underline],["Strike through",Strikethrough],["Note",StickyNote]];
 
-export default function AnnotatedText({book, number, fontSize, save, preview, togglePreview}) {
+export default function AnnotatedText({book, number, fontSize, save, jump, storage, preview, togglePreview}) {
   const root = useRef(null);
   const [tool,setTool] = useState("select");
   const [color,setColor] = useState(colors[0]);
@@ -35,12 +36,49 @@ export default function AnnotatedText({book, number, fontSize, save, preview, to
   function remove(id) {
     commit({highlights:marks.filter(m=>m.id!==id),notes:notes.filter(n=>n.id!==id)});
   }
+  const [panel,setPanel] = useState(null);
+  const hold = useRef(null);
+  function cancelHold(){
+    clearTimeout(hold.current?.timer);
+    hold.current=null;
+  }
+  useEffect(()=>cancelHold,[]);
   function note(existing,range={}) {
-    const value = window.prompt("Note for page " + (number+1),existing?.text || "");
-    if (value === null) return;
-    if (!value.trim()) { if(existing) remove(existing.id); return; }
-    const entry = {...(existing || {id:crypto.randomUUID(),page:number,createdAt:Date.now(),...range}),text:value.trim()};
+    const {start,end}=existing || range;
+    setPanel({mode:"edit",entry:existing,range,quote:start!=null?text.slice(start,end):""});
+  }
+  function saveNote(data) {
+    const entry={id:crypto.randomUUID(),page:number,createdAt:Date.now(),...data};
     commit({notes:[...notes.filter(n=>n.id!==entry.id),entry]});
+    setPanel(null);
+  }
+  function wordAt(e) {
+    const hit=caret(e);
+    if (!hit) return;
+    const [node,index]=hit;
+    const p=node.parentElement.closest("p[data-start]");
+    if(!p) return;
+    const prefix=document.createRange();
+    prefix.selectNodeContents(p);
+    prefix.setEnd(node,index);
+    const pos=prefix.toString().length;
+    for(const word of p.textContent.matchAll(/[\p{L}\p{M}\p{N}]+(?:['’-][\p{L}\p{M}\p{N}]+)*/gu)){
+      if(word.index<=pos && pos<=word.index+word[0].length){
+        const start=Number(p.dataset.start)+word.index;
+        return {mode:"word",quote:word[0],range:{start,end:start+word[0].length}};
+      }
+    }
+  }
+  function press(e) {
+    cancelHold();
+    if(tool!=="select" || !e.isPrimary || e.button!==0) return;
+    const word=wordAt(e);
+    if(!word) return;
+    hold.current={x:e.clientX,y:e.clientY,timer:setTimeout(()=>{
+      window.getSelection().removeAllRanges();
+      setPanel(word);
+      cancelHold();
+    },380)};
   }
   function format(kind) {
     const sel = window.getSelection();
@@ -134,14 +172,30 @@ export default function AnnotatedText({book, number, fontSize, save, preview, to
       <button className="preview-toggle" title={preview?"Hide PDF preview":"Show PDF preview"} aria-pressed={preview} onClick={togglePreview}><PanelLeft/></button>
       {actions.map(([name,Icon])=><button key={name} title={name} aria-pressed={tool===name} onClick={()=>{setTool(name);}}><Icon/></button>)}
       {formats.map(([name,Icon])=><button key={name} title={name} aria-pressed={tool===name} onClick={()=>format(name)}><Icon/></button>)}
+      <button title="Book notes" onClick={()=>setPanel({mode:"list",pages:book.pages})}><Notebook/></button>
       <input type="color" aria-label="Ink color" value={color} onChange={e=>setColor(e.target.value)}/>
       <button title="Undo" disabled={!undo.current.length} onClick={()=>commit(null,undo.current,redo.current)}><Undo2/></button>
       <button title="Redo" disabled={!redo.current.length} onClick={()=>commit(null,redo.current,undo.current)}><Redo2/></button>
     </div>
+    {panel && <ReaderPopup key={panel.mode} panel={panel} close={()=>setPanel(null)} edit={setPanel} store={saveNote} remove={id=>{remove(id);setPanel(null);}} notes={notes} number={number} jump={jump} storage={storage}/> }
     {notes.filter(n=>n.page===number && n.start==null).map(n=><button className="page-note" key={n.id} onClick={()=>tool==="eraser"?remove(n.id):note(n)}>✎ {n.text}</button>)}
     <div className={drawingText ? "ink-text marking" : "ink-text"} ref={root}
-      onPointerDown={startText} onPointerMove={moveText} onPointerUp={endText}
-      onPointerCancel={()=>{drag.current=null;}}>
+      onPointerDown={e=>{press(e);startText(e);}}
+      onPointerMove={e=>{
+        const h=hold.current;
+        if(h && Math.hypot(e.clientX-h.x,e.clientY-h.y)>9) cancelHold();
+        moveText(e);
+      }}
+      onPointerUp={e=>{cancelHold();endText(e);}}
+      onContextMenu={e=>{
+        if(tool!=="select") return;
+        const word=wordAt(e);
+        if(!word) return;
+        e.preventDefault();
+        cancelHold();
+        setPanel(word);
+      }}
+      onPointerCancel={()=>{cancelHold();drag.current=null;}}>
       {paragraphs.map((line,i)=>{const start=cursor;cursor+=line.length+1;return renderParagraph(line,i,start);})}
       {!text && <p>Use the PDF preview for this scanned page, or upload with OCR to extract text.</p>}
       <svg className={"ink-layer "+tool} viewBox="0 0 1000 1000" preserveAspectRatio="none"

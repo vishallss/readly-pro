@@ -10,6 +10,15 @@ import {
 import { deleteBook, getBooks, saveBook } from "./db";
 import { extractPdf } from "./pdf";
 
+const readingFonts = [
+  ["Georgia", "Georgia, 'Times New Roman', serif"],
+  ["Atkinson Hyperlegible", "'Atkinson Hyperlegible', Verdana, sans-serif"],
+  ["Literata", "Literata, Georgia, serif"],
+  ["DM Sans", "'DM Sans', Arial, sans-serif"],
+  ["System", "system-ui, sans-serif"],
+  ["Playfair Display", "'Playfair Display', Georgia, serif"]
+];
+
 const uid = () => crypto.randomUUID();
 function accountStorage(id) {
   const prefix = (id || "guest") + ":";
@@ -88,6 +97,8 @@ function ReadingSpace({ user, setUser, serverError }) {
     setPreview(!preview);
   }
   const [zoom, setZoom] = useState(100);
+  const [fontName, setFontName] = useState(() => storage.getItem("reader-font") || "Playfair Display");
+  const readingFont = readingFonts.find(([name]) => name === fontName) || readingFonts[0];
   const [fontSize, setFontSize] = useState(19);
   const [progress, setProgress] = useState({});
   const [query, setQuery] = useState("");
@@ -384,6 +395,16 @@ function ReadingSpace({ user, setUser, serverError }) {
         <button className="back-link" onClick={finishSession}><ChevronLeft size={17}/> Library</button>
         <div className="reader-book-name">{active.name}</div>
         <div className="reader-tools">
+          <select className="reader-font" aria-label="Reading font" title="Reading font"
+            value={readingFont[0]} style={{fontFamily:readingFont[1]}}
+            onChange={event => {
+              setFontName(event.target.value);
+              storage.setItem("reader-font", event.target.value);
+            }}>
+            {readingFonts.map(([name, family]) =>
+              <option key={name} value={name} style={{fontFamily:family}}>{name}</option>
+            )}
+          </select>
           <button className="ghost" title="Smaller text" onClick={() => setFontSize(Math.max(14,fontSize-1))}><Minus/></button><span>{fontSize}px</span><button className="ghost" title="Larger text" onClick={() => setFontSize(Math.min(30,fontSize+1))}><Plus/></button>
           <button className="ghost" onClick={() => setTocOpen(!tocOpen)} title="Contents"><List/></button>
           <button className="ghost" onClick={addBookmark} title="Bookmark page"><Bookmark/></button>
@@ -397,7 +418,7 @@ function ReadingSpace({ user, setUser, serverError }) {
           {toc.length ? toc.map((item,i)=><button className="toc-item" key={i} onClick={() => goToPage(item.page)}>{item.title}<small>Page {item.page+1}</small></button>) : <p className="muted">No clear chapter headings found in this PDF.</p>}
           <hr/><b>Bookmarks</b>{(active.bookmarks || []).map((b,i)=><button className="toc-item" key={i} onClick={() => goToPage(b.page)}>{b.label}</button>)}
         </aside>}
-        <article className={preview ? "paper linked-page" : "paper linked-page text-only"} ref={readerRef}>
+        <article className={preview ? "paper linked-page" : "paper linked-page text-only"} ref={readerRef} style={{"--reading-font":readingFont[1]}}>
           {preview && <div className="preview">
             <div className="preview-head">
               <button title="Previous page" disabled={!currentPage} onClick={()=>goToPage(currentPage-1)}><ChevronLeft/></button>
@@ -413,7 +434,7 @@ function ReadingSpace({ user, setUser, serverError }) {
               </div>
             </> : <label>Attach original PDF<input type="file" accept=".pdf" onChange={e=>{attachOriginal(e.target.files[0]);e.target.value=""}}/></label>}
           </div>}
-          <AnnotatedText preview={preview} togglePreview={togglePreview} key={active.id+":"+currentPage} book={active} number={currentPage} fontSize={fontSize} save={updateBook}/>
+          <AnnotatedText jump={goToPage} storage={storage} preview={preview} togglePreview={togglePreview} key={active.id+":"+currentPage} book={active} number={currentPage} fontSize={fontSize} save={updateBook}/>
         </article>
         {assistantOpen && <aside className="side-panel right-panel">
           {assistantOpen && <><div className="panel-head"><b><MessageCircle size={16}/> Ask this book</b><button onClick={() => setAssistantOpen(false)}><X/></button></div>
