@@ -1,22 +1,20 @@
 import AnnotatedText from "./AnnotatedText";
 import PdfPage from "./PdfPage";
 import React, { useEffect, useMemo, useRef, useState } from "react";
+import "@fontsource/source-serif-pro/400.css";
 import "./App.css";
 import {
   BookOpen, Upload, Moon, Sun, Trash2, Search, ChevronLeft, ChevronRight,
-  Plus, Minus, Bookmark,  Volume2, Square, Play,
+  Plus, Minus, PenLine, Bookmark,  Volume2, Square, Play,
   Clock3, BarChart3, List, MessageCircle, X, Library, FileText, LogIn, UserPlus, LogOut
 } from "lucide-react";
 import { deleteBook, getBooks, saveBook } from "./db";
 import { extractPdf } from "./pdf";
 
 const readingFonts = [
-  ["Georgia", "Georgia, 'Times New Roman', serif"],
+  ["Source Serif Pro", "'Source Serif Pro', Georgia, serif"],
   ["Atkinson Hyperlegible", "'Atkinson Hyperlegible', Verdana, sans-serif"],
-  ["Literata", "Literata, Georgia, serif"],
-  ["DM Sans", "'DM Sans', Arial, sans-serif"],
-  ["System", "system-ui, sans-serif"],
-  ["Playfair Display", "'Playfair Display', Georgia, serif"]
+  ["DM Sans", "'DM Sans', Arial, sans-serif"]
 ];
 
 const uid = () => crypto.randomUUID();
@@ -91,13 +89,16 @@ function ReadingSpace({ user, setUser, serverError }) {
   const [active, setActive] = useState(null);
   const [activeTab, setActiveTab] = useState(storage.getItem("readly-tab") || "library");
   const [dark, setDark] = useState(storage.getItem("readly-dark") === "true");
+  const [toolsOpen,setToolsOpen] = useState(false);
+  const closeTools = React.useCallback(() => setToolsOpen(false), []);
+  useEffect(closeTools, [active?.id,closeTools]);
   const [preview,setPreview] = useState(() => storage.getItem("preview") !== "hidden");
   function togglePreview() {
     storage.setItem("preview", preview ? "hidden" : "visible");
     setPreview(!preview);
   }
   const [zoom, setZoom] = useState(100);
-  const [fontName, setFontName] = useState(() => storage.getItem("reader-font") || "Playfair Display");
+  const [fontName, setFontName] = useState(() => storage.getItem("reader-font") || readingFonts[0][0]);
   const readingFont = readingFonts.find(([name]) => name === fontName) || readingFonts[0];
   const [fontSize, setFontSize] = useState(19);
   const [progress, setProgress] = useState({});
@@ -390,7 +391,7 @@ function ReadingSpace({ user, setUser, serverError }) {
         <div><BookOpen/><strong>{library.length}</strong><span>Books in library</span></div>
         <div><BarChart3/><strong>{stats.sessions}</strong><span>Reading sessions</span></div>
       </section>
-    </main> : <main className="reader">
+    </main> : <main className={toolsOpen ? "reader tools-open" : "reader"}>
       <div className="reader-top">
         <button className="back-link" onClick={finishSession}><ChevronLeft size={17}/> Library</button>
         <div className="reader-book-name">{active.name}</div>
@@ -406,6 +407,9 @@ function ReadingSpace({ user, setUser, serverError }) {
             )}
           </select>
           <button className="ghost" title="Smaller text" onClick={() => setFontSize(Math.max(14,fontSize-1))}><Minus/></button><span>{fontSize}px</span><button className="ghost" title="Larger text" onClick={() => setFontSize(Math.min(30,fontSize+1))}><Plus/></button>
+          <button className="ghost tools-trigger" title="Annotation tools" aria-expanded={toolsOpen}
+            aria-controls={toolsOpen ? "annotation-tools" : undefined} onMouseDown={e=>e.preventDefault()}
+            onClick={()=>setToolsOpen(open=>!open)}><PenLine/></button>
           <button className="ghost" onClick={() => setTocOpen(!tocOpen)} title="Contents"><List/></button>
           <button className="ghost" onClick={addBookmark} title="Bookmark page"><Bookmark/></button>
           <button className={`ghost ${isSpeaking ? "speaking" : ""}`} onClick={speak} title={isSpeaking ? "Stop reading" : "Start reading"}>{isSpeaking ? <Square/> : <Volume2/>}</button>
@@ -434,7 +438,7 @@ function ReadingSpace({ user, setUser, serverError }) {
               </div>
             </> : <label>Attach original PDF<input type="file" accept=".pdf" onChange={e=>{attachOriginal(e.target.files[0]);e.target.value=""}}/></label>}
           </div>}
-          <AnnotatedText jump={goToPage} storage={storage} preview={preview} togglePreview={togglePreview} key={active.id+":"+currentPage} book={active} number={currentPage} fontSize={fontSize} save={updateBook}/>
+          <AnnotatedText toolsOpen={toolsOpen} closeTools={closeTools} jump={goToPage} storage={storage} preview={preview} togglePreview={togglePreview} key={active.id+":"+currentPage} book={active} number={currentPage} fontSize={fontSize} save={updateBook}/>
         </article>
         {assistantOpen && <aside className="side-panel right-panel">
           {assistantOpen && <><div className="panel-head"><b><MessageCircle size={16}/> Ask this book</b><button onClick={() => setAssistantOpen(false)}><X/></button></div>

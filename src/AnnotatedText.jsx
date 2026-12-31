@@ -1,13 +1,26 @@
 import ReaderPopup from "./ReaderPopup";
 import React, {useEffect, useRef, useState} from "react";
-import {Highlighter, PenLine, Underline, Strikethrough, Eraser, Undo2, Redo2, Notebook, StickyNote, PanelLeft, MousePointer2} from "lucide-react";
+import {Highlighter, PenLine, Underline, Strikethrough, Eraser, Undo2, Redo2, Notebook, StickyNote, PanelLeft, MousePointer2, X} from "lucide-react";
 
 const colors = ["#edac19","#20b686","#4596ee","#ee638a"];
 const actions = [["select",MousePointer2],["pen",PenLine],["eraser",Eraser]];
 const formats = [["Highlight",Highlighter],["Underline",Underline],["Strike through",Strikethrough],["Note",StickyNote]];
 
-export default function AnnotatedText({book, number, fontSize, save, jump, storage, preview, togglePreview}) {
+export default function AnnotatedText({book, number, fontSize, save, jump, toolsOpen, closeTools, storage, preview, togglePreview}) {
   const root = useRef(null);
+  useEffect(() => {
+    if (!toolsOpen) {
+      setTool("select");
+      setDraft(null);
+      drag.current = null;
+      return;
+    }
+    function escape(event) {
+      if (event.key === "Escape" && !document.querySelector("dialog[open]")) closeTools();
+    }
+    window.addEventListener("keydown", escape);
+    return () => window.removeEventListener("keydown", escape);
+  }, [toolsOpen, closeTools]);
   const [tool,setTool] = useState("select");
   const [color,setColor] = useState(colors[0]);
   const [draft,setDraft] = useState(null);
@@ -168,7 +181,8 @@ export default function AnnotatedText({book, number, fontSize, save, jump, stora
   }
   let cursor=0;
   return <div className="annotated">
-    <div className="ink-tools" role="toolbar" aria-label="Annotate text" onMouseDown={e=>e.preventDefault()}>
+    {toolsOpen && <div id="annotation-tools" className="ink-tools" role="toolbar" aria-label="Annotate text" onMouseDown={e=>e.preventDefault()}>
+      <button title="Close tools" onClick={closeTools}><X/></button>
       <button className="preview-toggle" title={preview?"Hide PDF preview":"Show PDF preview"} aria-pressed={preview} onClick={togglePreview}><PanelLeft/></button>
       {actions.map(([name,Icon])=><button key={name} title={name} aria-pressed={tool===name} onClick={()=>{setTool(name);}}><Icon/></button>)}
       {formats.map(([name,Icon])=><button key={name} title={name} aria-pressed={tool===name} onClick={()=>format(name)}><Icon/></button>)}
@@ -176,7 +190,7 @@ export default function AnnotatedText({book, number, fontSize, save, jump, stora
       <input type="color" aria-label="Ink color" value={color} onChange={e=>setColor(e.target.value)}/>
       <button title="Undo" disabled={!undo.current.length} onClick={()=>commit(null,undo.current,redo.current)}><Undo2/></button>
       <button title="Redo" disabled={!redo.current.length} onClick={()=>commit(null,redo.current,undo.current)}><Redo2/></button>
-    </div>
+    </div>}
     {panel && <ReaderPopup key={panel.mode} panel={panel} close={()=>setPanel(null)} edit={setPanel} store={saveNote} remove={id=>{remove(id);setPanel(null);}} notes={notes} number={number} jump={jump} storage={storage}/> }
     {notes.filter(n=>n.page===number && n.start==null).map(n=><button className="page-note" key={n.id} onClick={()=>tool==="eraser"?remove(n.id):note(n)}>✎ {n.text}</button>)}
     <div className={drawingText ? "ink-text marking" : "ink-text"} ref={root}
